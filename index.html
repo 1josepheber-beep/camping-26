@@ -138,6 +138,10 @@
   .total span{display:block;font-size:14px;color:#C9D6CB}
   .total b{display:block;font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:30px;line-height:1.1}
   .notice{margin:12px 18px 0;padding:12px 14px;border-radius:10px;background:#FDF3D6;border:1px solid #EBCF7E;font-size:14.5px;color:#4A3B12}
+  .seg + .lead{margin-top:12px}
+  .calc{display:grid;grid-template-columns:1fr 1fr 1.5fr;gap:10px;align-items:end;margin:6px 18px 0}
+  .calcout{margin:0;background:var(--lichen);border-radius:8px;padding:7px 12px;font-size:14px;color:var(--pine-2);min-height:44px}
+  .calcout b{display:block;font-family:"Barlow Condensed",sans-serif;font-size:22px;color:var(--pine);line-height:1.1}
   .taxform{display:grid;grid-template-columns:1fr 1.25fr auto;gap:10px;align-items:end;margin:8px 18px 0}
   .taxform .solid{margin:0;min-height:44px}
   .taxlist{list-style:none;margin:10px 18px 0;padding:0}
@@ -712,8 +716,33 @@ function viewCost(){
   const share = fams.length ? total / fams.length : 0;
   const myTax = taxes.filter(t => t.family === state.me);
   const missing = d.items.filter(x => !isFamilyItem(x) && x.done && !(x.costNum > 0)).length;
-  let h = `<div class="total"><div><span>Spent so far</span><b>${money(total)}</b></div><div><span>Rough share per family</span><b>${money(share)}</b></div></div>
-    <p class="notice">This is a rough guide, not an exact amount. It depends on how many extras there are and who takes extras. Use it to settle up at the end of the trip.</p>
+  // Two ways to split: the same for every family, or by person (2 kids count as 1 adult).
+  const num = v => parseFloat(String(v == null ? "" : v).replace(/[^0-9.]/g, "")) || 0;
+  const adults = num((d.trip || {}).Adults), kids = num((d.trip || {}).Kids), units = adults + kids / 2;
+  const perAdult = units ? total / units : 0, perKid = perAdult / 2;
+  const mode = state.splitMode || store.get("camping-split") || "family";
+  const hh = state.hh || store.get("camping-hh") || {a: "", k: ""};
+  const fmtN = n => (Math.round(n * 10) / 10).toString();
+  state.costCalc = {total, units};
+  let h = `<div class="total"><div><span>Spent so far</span><b>${money(total)}</b></div>${mode === "person"
+      ? `<div><span>Per adult</span><b>${money(perAdult)}</b></div>`
+      : `<div><span>Per family</span><b>${money(share)}</b></div>`}</div>
+    <h2 class="sec">How to split it</h2>
+    <div class="seg" role="group" aria-label="How to split the cost">
+      <button data-split="family" aria-pressed="${mode === "family"}">By family<small>${money(share)} each</small></button>
+      <button data-split="person" aria-pressed="${mode === "person"}">By person<small>${money(perAdult)} per adult</small></button>
+    </div>
+    ${mode === "person" ? (units ? `
+    <p class="lead">Every adult counts as 1, and every 2 kids count as 1 adult. The sheet has ${fmtN(adults)} adults and ${fmtN(kids)} kids, so that's ${fmtN(units)} adult shares. ${money(total)} ÷ ${fmtN(units)} = <b>${money(perAdult)} per adult</b> and <b>${money(perKid)} per kid</b>.</p>
+    <div class="calc">
+      <label class="f">Adults<input class="in" id="hhA" type="number" min="0" step="1" inputmode="numeric" value="${esc(hh.a)}" placeholder="0"></label>
+      <label class="f">Kids<input class="in" id="hhK" type="number" min="0" step="1" inputmode="numeric" value="${esc(hh.k)}" placeholder="0"></label>
+      <p class="calcout" id="hhOut" aria-live="polite"></p>
+    </div>
+    <p class="lead" style="margin-top:6px;font-size:14px">Type how many adults and kids are in a family to see that family's share. These numbers are only kept on this phone.</p>`
+      : `<p class="lead">Add the number of adults and kids at the top of the sheet to split by person.</p>`)
+    : `<p class="lead">${money(total)} ÷ ${fams.length} families = <b>${money(share)} per family</b>, no matter how many people are in each family.</p>`}
+    <p class="notice">This is a rough guide, not an exact amount. Families are still adding what they spent, and it depends on how many extras there are and who takes extras. Use it to settle up at the end of the trip.</p>
     <p class="lead" style="margin-top:12px">${missing ? `${missing} bought ${missing === 1 ? "item doesn't" : "items don't"} have a cost yet. ` : ""}To add what something cost, tap Edit next to the item on My list or Shopping.</p>
     <h2 class="sec">Receipt tax</h2>
     <p class="lead">Put the tax from the bottom of each receipt here, so you don't have to split it into each item. It counts toward what your family paid.</p>
@@ -814,6 +843,17 @@ function render(){
   document.querySelectorAll("nav.tabs button").forEach(b => b.setAttribute("aria-current", b.dataset.tab === state.tab ? "page" : "false"));
   const oo = $("#onlyOpen"); if (oo) oo.onchange = e => { state.onlyOpen = e.target.checked; render(); };
   const ds = document.querySelector("details.skip"); if (ds) ds.ontoggle = () => { state.openSkip = ds.open; };
+  const ha = $("#hhA"), hk = $("#hhK");
+  if (ha && hk){
+    const upd = () => {
+      state.hh = {a: ha.value, k: hk.value}; store.set("camping-hh", state.hh);
+      const {total, units} = state.costCalc || {total: 0, units: 0};
+      const a = Math.max(0, parseFloat(ha.value) || 0), k = Math.max(0, parseFloat(hk.value) || 0);
+      const per = units ? total / units : 0;
+      $("#hhOut").innerHTML = (a || k) ? `Share for ${a} ${a === 1 ? "adult" : "adults"} + ${k} ${k === 1 ? "kid" : "kids"}<b>${money(per * (a + k / 2))}</b>` : `Their share<b>—</b>`;
+    };
+    ha.oninput = upd; hk.oninput = upd; upd();
+  }
   const tf = $("#newTax"); if (tf) tf.onsubmit = e => {
     e.preventDefault();
     const amt = parseFloat(String(new FormData(tf).get("amount") || "").replace(/[^0-9.]/g, ""));
@@ -995,6 +1035,7 @@ document.addEventListener("click", e => {
   if (t.dataset.take && x){ send({action:"take", row:x.row, item:x.item}); toast("Added to your list"); return; }
   if (t.dataset.release && x){ send({action:"release", row:x.row, item:x.item}); toast("Given back. Someone else can take it."); return; }
   if (t.dataset.store !== undefined && t.classList.contains("chip")){ state.shopStore = t.dataset.store; render(); return; }
+  if (t.dataset.split){ state.splitMode = t.dataset.split; store.set("camping-split", state.splitMode); render(); return; }
   if (t.dataset.deltax){
     const tx = (state.data.tax || []).find(x => String(x.id) === t.dataset.deltax); if (!tx) return;
     ask(`Remove ${money(tx.amount)} tax${tx.store ? " (" + tx.store + ")" : ""}?`, "It comes off what your family paid.", "Yes, remove it",
