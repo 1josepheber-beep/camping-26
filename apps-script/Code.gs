@@ -25,6 +25,14 @@ var NOT_NEEDED_TAB = 'App not needed';
 var TAX_TAB = 'App receipt tax';
 var FIXED_HEADERS = ['✓', 'Who', 'Section', 'Category', 'Brings', 'Store', 'Item', 'Qty', 'Cost', 'Notes'];
 var MAX_BATCH = 200;
+// Families who can change app settings (the organizer).
+var ADMIN_FAMILIES = ['Eber'];
+
+// App settings live in the script's own storage, not in the sheet.
+function getSettings_() {
+  var p = PropertiesService.getScriptProperties();
+  return { showSplit: p.getProperty('showSplit') === 'true' };
+}
 
 // Kept only while one request runs, so each save reads the sheet as little as possible.
 var LAYOUT_ = null, LOG_BUF_ = null;
@@ -145,6 +153,8 @@ function readAll_() {
     reminders: readReminders_(),
     notNeeded: readNotNeeded_(),
     tax: readTax_(),
+    settings: getSettings_(),
+    admins: ADMIN_FAMILIES,
     log: readLog_(200),
     updated: new Date().toISOString()
   };
@@ -468,6 +478,12 @@ function applyOne_(family, b) {
     var rs = remindersSheet_();
     rs.appendRow([String(new Date().getTime()), "'" + String(b.date || ''), "'" + String(b.time || ''), text, String(b.for || 'Everyone'), family, emails, emails ? 'Waiting' : '']);
     log_(family, 'Added reminder', text);
+    return {};
+  }
+  if (b.action === 'setSplit') {
+    if (ADMIN_FAMILIES.indexOf(family) < 0) throw new Error('Only the organizer can change this.');
+    PropertiesService.getScriptProperties().setProperty('showSplit', b.value ? 'true' : 'false');
+    log_(family, b.value ? 'Showed how to split the cost' : 'Hid how to split the cost', '');
     return {};
   }
   if (b.action === 'addTax') {
