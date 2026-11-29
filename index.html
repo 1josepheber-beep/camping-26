@@ -139,6 +139,10 @@
   .total b{display:block;font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:30px;line-height:1.1}
   .notice{margin:12px 18px 0;padding:12px 14px;border-radius:10px;background:#FDF3D6;border:1px solid #EBCF7E;font-size:14.5px;color:#4A3B12}
   .seg + .lead{margin-top:12px}
+  .total.one{grid-template-columns:1fr}
+  .adminsw{display:flex;gap:12px;align-items:flex-start;margin:12px 18px 0;padding:12px 14px;border:1.5px dashed #9EAEA2;border-radius:10px;background:#fff}
+  .adminsw input{width:22px;height:22px;margin:2px 0 0;accent-color:var(--pine);flex:none}
+  .adminsw small{display:block;color:var(--stone);font-size:13.5px;margin-top:2px}
   .calc{display:grid;grid-template-columns:1fr 1fr 1.5fr;gap:10px;align-items:end;margin:6px 18px 0}
   .calcout{margin:0;background:var(--lichen);border-radius:8px;padding:7px 12px;font-size:14px;color:var(--pine-2);min-height:44px}
   .calcout b{display:block;font-family:"Barlow Condensed",sans-serif;font-size:22px;color:var(--pine);line-height:1.1}
@@ -475,6 +479,7 @@ function applyLocal(b){
     case "addTax": d.tax = d.tax || [];
       if (!d.tax.some(t => t.id === b.cid)) d.tax.push({id: b.cid, family: me, amount: +b.amount, store: b.store || "", when: new Date().toISOString()});
       break;
+    case "setSplit": d.settings = Object.assign({}, d.settings, {showSplit: !!b.value}); break;
     case "deleteTax": d.tax = (d.tax || []).filter(t => String(t.id) !== String(b.id)); break;
     case "deleteReminder": d.reminders = (d.reminders || []).filter(r => String(r.id) !== String(b.id)); break;
   }
@@ -724,10 +729,14 @@ function viewCost(){
   const hh = state.hh || store.get("camping-hh") || {a: "", k: ""};
   const fmtN = n => (Math.round(n * 10) / 10).toString();
   state.costCalc = {total, units};
-  let h = `<div class="total"><div><span>Spent so far</span><b>${money(total)}</b></div>${mode === "person"
+  // The split is hidden until the organizer turns it on. The organizer always sees it.
+  const admin = (d.admins || []).includes(state.me), showSplit = !!(d.settings && d.settings.showSplit);
+  const seeSplit = showSplit || admin;
+  let h = `<div class="total${seeSplit ? "" : " one"}"><div><span>Spent so far</span><b>${money(total)}</b></div>${!seeSplit ? "" : mode === "person"
       ? `<div><span>Per adult</span><b>${money(perAdult)}</b></div>`
       : `<div><span>Per family</span><b>${money(share)}</b></div>`}</div>
-    <h2 class="sec">How to split it</h2>
+    ${admin ? `<label class="adminsw"><input type="checkbox" id="splitSwitch"${showSplit ? " checked" : ""}><span><b>Show "How to split it" to all families</b><small>${showSplit ? "Every family can see it now." : "Hidden. Only you can see it."}</small></span></label>` : ""}
+    ${!seeSplit ? "" : `<h2 class="sec">How to split it${admin && !showSplit ? `<small>Only you can see this</small>` : ""}</h2>
     <div class="seg" role="group" aria-label="How to split the cost">
       <button data-split="family" aria-pressed="${mode === "family"}">By family<small>${money(share)} each</small></button>
       <button data-split="person" aria-pressed="${mode === "person"}">By person<small>${money(perAdult)} per adult</small></button>
@@ -741,7 +750,7 @@ function viewCost(){
     </div>
     <p class="lead" style="margin-top:6px;font-size:14px">Type how many adults and kids are in a family to see that family's share. These numbers are only kept on this phone.</p>`
       : `<p class="lead">Add the number of adults and kids at the top of the sheet to split by person.</p>`)
-    : `<p class="lead">${money(total)} ÷ ${fams.length} families = <b>${money(share)} per family</b>, no matter how many people are in each family.</p>`}
+    : `<p class="lead">${money(total)} ÷ ${fams.length} families = <b>${money(share)} per family</b>, no matter how many people are in each family.</p>`}`}
     <p class="notice">This is a rough guide, not an exact amount. Families are still adding what they spent, and it depends on how many extras there are and who takes extras. Use it to settle up at the end of the trip.</p>
     <p class="lead" style="margin-top:12px">${missing ? `${missing} bought ${missing === 1 ? "item doesn't" : "items don't"} have a cost yet. ` : ""}To add what something cost, tap Edit next to the item on My list or Shopping.</p>
     <h2 class="sec">Receipt tax</h2>
@@ -843,6 +852,10 @@ function render(){
   document.querySelectorAll("nav.tabs button").forEach(b => b.setAttribute("aria-current", b.dataset.tab === state.tab ? "page" : "false"));
   const oo = $("#onlyOpen"); if (oo) oo.onchange = e => { state.onlyOpen = e.target.checked; render(); };
   const ds = document.querySelector("details.skip"); if (ds) ds.ontoggle = () => { state.openSkip = ds.open; };
+  const sw = $("#splitSwitch"); if (sw) sw.onchange = () => {
+    send({action:"setSplit", value: sw.checked}, {now: true});
+    toast(sw.checked ? "Every family can now see how to split it." : "Hidden from the other families.", false, 3500);
+  };
   const ha = $("#hhA"), hk = $("#hhK");
   if (ha && hk){
     const upd = () => {
